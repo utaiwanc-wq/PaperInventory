@@ -1,0 +1,8 @@
+{
+  "name": "PAPER INVENTORY — ระบบจัดการคลังกระดาษ",
+  "description": "ระบบบริหารจัดการคลังวัสดุกระดาษสำหรับงานบริการพิมพ์ (Module 1: Foundation UI)",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

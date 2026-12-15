@@ -1,0 +1,568 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authorized application user with verified Google account and Admin-assigned role.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Verified Google account email."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff", "dept_head", "procurement"],
+          "description": "RBAC role assigned exclusively by Admin."
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "active",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Self-submitted access request from a verified Google user awaiting Admin role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["staff", "dept_head", "procurement"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "requestedRole",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaperItem": {
+      "title": "PaperItem",
+      "description": "Master record and current pack/sheet balance for a paper item. Initialized at 0/0 with openingBalanceRecorded=false; balances can only change atomically with a paired Transaction.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$",
+          "description": "Unique immutable stable paper code encoded in QR labels (e.g., PAPER-001)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "paperType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "grammage": {
+          "type": "integer"
+        },
+        "basePackLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "minStockValue": {
+          "type": "integer"
+        },
+        "minStockUnit": {
+          "type": "string",
+          "enum": ["ห่อ", "แผ่น"]
+        },
+        "sealedPackCount": {
+          "type": "integer"
+        },
+        "looseSheetCount": {
+          "type": "integer"
+        },
+        "openingBalanceRecorded": {
+          "type": "boolean",
+          "description": "One-time lock set to true when the initial physical opening_balance transaction is posted."
+        },
+        "openingTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "paperType",
+        "size",
+        "grammage",
+        "basePackLabel",
+        "minStockValue",
+        "minStockUnit",
+        "sealedPackCount",
+        "looseSheetCount",
+        "openingBalanceRecorded",
+        "active",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Department staff list for transaction attribution (no PII stored).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "displayName",
+        "roleTitle",
+        "active",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Immutable append-only stock ledger record capturing opening baselines, receipts, issues, pack openings, and adjustments.",
+      "type": "object",
+      "properties": {
+        "paperItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paperCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "paperName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["opening_balance", "receipt", "issue", "opening", "adjustment"]
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["ห่อ", "แผ่น"]
+        },
+        "receiptMethod": {
+          "type": "string",
+          "enum": ["per-pack", "total"],
+          "description": "Used on pack receipts; when per-pack, individual verified pack counts are stored in /transactions/{transactionId}/packCounts/{packId}."
+        },
+        "totalSheets": {
+          "type": "integer",
+          "description": "Actual counted sheets received without assuming 500 sheets/pack."
+        },
+        "staffId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "jobOrReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "documentReference": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "relatedTransactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedStockCountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "beforeSealedPackCount": {
+          "type": "integer"
+        },
+        "afterSealedPackCount": {
+          "type": "integer"
+        },
+        "beforeLooseSheetCount": {
+          "type": "integer"
+        },
+        "afterLooseSheetCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "paperItemId",
+        "paperCode",
+        "paperName",
+        "type",
+        "quantity",
+        "unit",
+        "staffName",
+        "jobOrReason",
+        "beforeSealedPackCount",
+        "afterSealedPackCount",
+        "beforeLooseSheetCount",
+        "afterLooseSheetCount",
+        "createdAt",
+        "createdByUid"
+      ]
+    },
+    "TransactionPackCount": {
+      "title": "TransactionPackCount",
+      "description": "Immutable per-pack counted sheet record for per-pack receipts, enabling Firestore Rules validation of every pack without unsupported list iteration.",
+      "type": "object",
+      "properties": {
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paperItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "packNumber": {
+          "type": "integer"
+        },
+        "sheetCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "transactionId",
+        "paperItemId",
+        "packNumber",
+        "sheetCount",
+        "createdAt",
+        "createdByUid"
+      ]
+    },
+    "StockCountSession": {
+      "title": "StockCountSession",
+      "description": "Physical stock count snapshot and reconciliation record. Variance never directly mutates stock; posting variance requires a separate linked adjustment transaction.",
+      "type": "object",
+      "properties": {
+        "sessionCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "paperItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paperCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "countedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "countedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "systemSealedPackCount": {
+          "type": "integer"
+        },
+        "systemLooseSheetCount": {
+          "type": "integer"
+        },
+        "physicalSealedPackCount": {
+          "type": "integer"
+        },
+        "physicalLooseSheetCount": {
+          "type": "integer"
+        },
+        "varianceSealedPacks": {
+          "type": "integer"
+        },
+        "varianceLooseSheets": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "reviewed", "closed"]
+        },
+        "linkedAdjustmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "sessionCode",
+        "paperItemId",
+        "paperCode",
+        "countedAt",
+        "countedBy",
+        "systemSealedPackCount",
+        "systemLooseSheetCount",
+        "physicalSealedPackCount",
+        "physicalLooseSheetCount",
+        "varianceSealedPacks",
+        "varianceLooseSheets",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserAccount",
+      "description": "Role-based user registry (admin, staff, dept_head, procurement) managed by Admin."
+    },
+    "/accessRequests/{userId}": {
+      "schema": "AccessRequest",
+      "description": "Access requests submitted by verified Google users awaiting Admin approval."
+    },
+    "/paperItems/{paperItemId}": {
+      "schema": "PaperItem",
+      "description": "Paper master records and separate sealed-pack / loose-sheet balances."
+    },
+    "/staff/{staffId}": {
+      "schema": "StaffMember",
+      "description": "Department staff list for transaction attribution."
+    },
+    "/transactions/{transactionId}": {
+      "schema": "TransactionRecord",
+      "description": "Immutable append-only stock movement ledger."
+    },
+    "/transactions/{transactionId}/packCounts/{packId}": {
+      "schema": "TransactionPackCount",
+      "description": "Immutable per-pack counted sheet subcollection for per-pack receipts."
+    },
+    "/stockCounts/{stockCountId}": {
+      "schema": "StockCountSession",
+      "description": "Physical stock count snapshots and variance reconciliations."
+    }
+  }
+}

@@ -1,0 +1,662 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers & Multi-Role RBAC (Authenticated Google Sign-In)
+    // Roles: 'admin', 'staff', 'dept_head', 'procurement'
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasActiveUserRecord() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    // Bootstrapped primary admin + Firestore-backed RBAC 'admin' role
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'utaiwan.c@bu.ac.th' ||
+        (hasActiveUserRecord() && userRole() == 'admin')
+      );
+    }
+
+    function isStaff() {
+      return isVerifiedUser() && hasActiveUserRecord() && userRole() == 'staff';
+    }
+
+    function isViewer() {
+      return isVerifiedUser() && hasActiveUserRecord() && userRole() in ['dept_head', 'procurement'];
+    }
+
+    function canReadInventory() {
+      return isAdmin() || isStaff() || isViewer();
+    }
+
+    function isNonBlankText(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen &&
+        val.matches('^[\\s\\S]*\\S[\\s\\S]*$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isNonBlankText(data.displayName, 1, 100) &&
+        data.role in ['admin', 'staff', 'dept_head', 'procurement'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        isValidId(data.updatedByUid);
+    }
+
+    function isValidAccessRequest(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'requestedRole', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'requestedRole', 'status', 'reviewedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isNonBlankText(data.displayName, 1, 100) &&
+        data.requestedRole in ['staff', 'dept_head', 'procurement'] &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('reviewedByUid' in data) || isValidId(data.reviewedByUid)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaperItem(data) {
+      return data.keys().hasAll([
+          'code', 'name', 'paperType', 'size', 'grammage', 'basePackLabel',
+          'minStockValue', 'minStockUnit', 'sealedPackCount', 'looseSheetCount',
+          'openingBalanceRecorded', 'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'paperType', 'size', 'grammage', 'basePackLabel',
+          'minStockValue', 'minStockUnit', 'sealedPackCount', 'looseSheetCount',
+          'openingBalanceRecorded', 'openingTransactionId', 'lastTransactionId',
+          'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        isNonBlankText(data.name, 1, 120) &&
+        isNonBlankText(data.paperType, 1, 60) &&
+        isNonBlankText(data.size, 1, 32) &&
+        data.grammage is int && data.grammage >= 1 && data.grammage <= 2000 &&
+        isNonBlankText(data.basePackLabel, 1, 32) &&
+        data.minStockValue is int && data.minStockValue >= 0 && data.minStockValue <= 1000000 &&
+        data.minStockUnit in ['ห่อ', 'แผ่น'] &&
+        data.sealedPackCount is int && data.sealedPackCount >= 0 && data.sealedPackCount <= 1000000 &&
+        data.looseSheetCount is int && data.looseSheetCount >= 0 && data.looseSheetCount <= 10000000 &&
+        data.openingBalanceRecorded is bool &&
+        (!('openingTransactionId' in data) || isValidId(data.openingTransactionId)) &&
+        (!('lastTransactionId' in data) || isValidId(data.lastTransactionId)) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        isValidId(data.updatedByUid);
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll([
+          'displayName', 'roleTitle', 'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'displayName', 'roleTitle', 'active', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        isNonBlankText(data.displayName, 1, 100) &&
+        isNonBlankText(data.roleTitle, 1, 80) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        isValidId(data.updatedByUid);
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'paperItemId', 'paperCode', 'paperName', 'type', 'quantity', 'unit',
+          'staffName', 'jobOrReason', 'beforeSealedPackCount', 'afterSealedPackCount',
+          'beforeLooseSheetCount', 'afterLooseSheetCount', 'createdAt', 'createdByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'paperItemId', 'paperCode', 'paperName', 'type', 'quantity', 'unit',
+          'receiptMethod', 'totalSheets', 'staffId', 'staffName', 'reviewedBy',
+          'jobOrReason', 'documentReference', 'relatedTransactionId', 'linkedStockCountId',
+          'beforeSealedPackCount', 'afterSealedPackCount',
+          'beforeLooseSheetCount', 'afterLooseSheetCount',
+          'createdAt', 'createdByUid'
+        ]) &&
+        isValidId(data.paperItemId) &&
+        data.paperCode is string && data.paperCode.size() >= 1 && data.paperCode.size() <= 32 &&
+        isNonBlankText(data.paperName, 1, 120) &&
+        data.type in ['opening_balance', 'receipt', 'issue', 'opening', 'adjustment'] &&
+        data.quantity is int && data.quantity >= 0 && data.quantity <= 10000000 &&
+        data.unit in ['ห่อ', 'แผ่น'] &&
+        isNonBlankText(data.staffName, 1, 100) &&
+        (!('reviewedBy' in data) || isNonBlankText(data.reviewedBy, 1, 100)) &&
+        isNonBlankText(data.jobOrReason, 1, 300) &&
+        data.beforeSealedPackCount is int && data.beforeSealedPackCount >= 0 && data.beforeSealedPackCount <= 1000000 &&
+        data.afterSealedPackCount is int && data.afterSealedPackCount >= 0 && data.afterSealedPackCount <= 1000000 &&
+        data.beforeLooseSheetCount is int && data.beforeLooseSheetCount >= 0 && data.beforeLooseSheetCount <= 10000000 &&
+        data.afterLooseSheetCount is int && data.afterLooseSheetCount >= 0 && data.afterLooseSheetCount <= 10000000 &&
+        data.createdAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        (!('receiptMethod' in data) || data.receiptMethod in ['per-pack', 'total']) &&
+        (!('totalSheets' in data) || (data.totalSheets is int && data.totalSheets > 0 && data.totalSheets <= 10000000)) &&
+        (!('staffId' in data) || isValidId(data.staffId)) &&
+        (!('documentReference' in data) || (data.documentReference is string && data.documentReference.size() <= 80)) &&
+        (!('relatedTransactionId' in data) || isValidId(data.relatedTransactionId)) &&
+        (!('linkedStockCountId' in data) || isValidId(data.linkedStockCountId));
+    }
+
+    function isValidPackCountItem(data) {
+      return data.keys().hasAll([
+          'transactionId', 'paperItemId', 'packNumber', 'sheetCount', 'createdAt', 'createdByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'transactionId', 'paperItemId', 'packNumber', 'sheetCount', 'createdAt', 'createdByUid'
+        ]) &&
+        isValidId(data.transactionId) &&
+        isValidId(data.paperItemId) &&
+        data.packNumber is int && data.packNumber >= 1 && data.packNumber <= 50 &&
+        data.sheetCount is int && data.sheetCount > 0 && data.sheetCount <= 100000 &&
+        data.createdAt is timestamp &&
+        isValidId(data.createdByUid);
+    }
+
+    function isValidStockCountSession(data) {
+      return data.keys().hasAll([
+          'sessionCode', 'paperItemId', 'paperCode', 'countedAt', 'countedBy',
+          'systemSealedPackCount', 'systemLooseSheetCount',
+          'physicalSealedPackCount', 'physicalLooseSheetCount',
+          'varianceSealedPacks', 'varianceLooseSheets',
+          'notes', 'status', 'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionCode', 'paperItemId', 'paperCode', 'countedAt', 'countedBy', 'reviewedBy',
+          'systemSealedPackCount', 'systemLooseSheetCount',
+          'physicalSealedPackCount', 'physicalLooseSheetCount',
+          'varianceSealedPacks', 'varianceLooseSheets',
+          'notes', 'status', 'linkedAdjustmentId',
+          'createdAt', 'updatedAt', 'createdByUid', 'updatedByUid'
+        ]) &&
+        isNonBlankText(data.sessionCode, 1, 40) &&
+        isValidId(data.paperItemId) &&
+        data.paperCode is string && data.paperCode.size() >= 1 && data.paperCode.size() <= 32 &&
+        data.countedAt is timestamp &&
+        isNonBlankText(data.countedBy, 1, 100) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 100)) &&
+        data.systemSealedPackCount is int && data.systemSealedPackCount >= 0 && data.systemSealedPackCount <= 1000000 &&
+        data.systemLooseSheetCount is int && data.systemLooseSheetCount >= 0 && data.systemLooseSheetCount <= 10000000 &&
+        data.physicalSealedPackCount is int && data.physicalSealedPackCount >= 0 && data.physicalSealedPackCount <= 1000000 &&
+        data.physicalLooseSheetCount is int && data.physicalLooseSheetCount >= 0 && data.physicalLooseSheetCount <= 10000000 &&
+        data.varianceSealedPacks is int &&
+        data.varianceSealedPacks == data.physicalSealedPackCount - data.systemSealedPackCount &&
+        data.varianceLooseSheets is int &&
+        data.varianceLooseSheets == data.physicalLooseSheetCount - data.systemLooseSheetCount &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.status in ['draft', 'reviewed', 'closed'] &&
+        (!('linkedAdjustmentId' in data) || isValidId(data.linkedAdjustmentId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        isValidId(data.updatedByUid);
+    }
+
+    // -------------------------------------------------------------------------
+    // Atomic Ledger Validation Helpers
+    // -------------------------------------------------------------------------
+    function isPairedTransactionValidForPaper(paperItemId) {
+      let txId = incoming().lastTransactionId;
+      let txPath = /databases/$(database)/documents/transactions/$(txId);
+      let tx = getAfter(txPath).data;
+      return 'lastTransactionId' in incoming() &&
+        (!('lastTransactionId' in existing()) || txId != existing().lastTransactionId) &&
+        existsAfter(txPath) &&
+        tx.paperItemId == paperItemId &&
+        tx.createdByUid == request.auth.uid &&
+        tx.createdAt == request.time &&
+        tx.beforeSealedPackCount == existing().sealedPackCount &&
+        tx.beforeLooseSheetCount == existing().looseSheetCount &&
+        tx.afterSealedPackCount == incoming().sealedPackCount &&
+        tx.afterLooseSheetCount == incoming().looseSheetCount && (
+          (
+            tx.type == 'opening_balance' &&
+            (isAdmin() || isStaff()) &&
+            existing().openingBalanceRecorded == false &&
+            !('lastTransactionId' in existing()) &&
+            !('openingTransactionId' in existing()) &&
+            incoming().openingBalanceRecorded == true &&
+            incoming().openingTransactionId == txId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sealedPackCount', 'looseSheetCount',
+              'openingBalanceRecorded', 'openingTransactionId', 'lastTransactionId',
+              'updatedAt', 'updatedByUid'
+            ])
+          ) || (
+            tx.type != 'opening_balance' &&
+            (
+              (tx.type in ['receipt', 'issue', 'opening'] && (isAdmin() || isStaff())) ||
+              (tx.type == 'adjustment' && isAdmin())
+            ) &&
+            incoming().openingBalanceRecorded == existing().openingBalanceRecorded &&
+            (!('openingTransactionId' in existing())
+              ? !('openingTransactionId' in incoming())
+              : incoming().openingTransactionId == existing().openingTransactionId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sealedPackCount', 'looseSheetCount', 'lastTransactionId',
+              'updatedAt', 'updatedByUid'
+            ])
+          )
+        );
+    }
+
+    function isValidTransactionSemantics(transactionId) {
+      let paperBefore = get(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)).data;
+      let paperAfter = getAfter(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)).data;
+      return paperBefore.active == true &&
+        paperAfter.active == true &&
+        incoming().paperCode == paperBefore.code &&
+        incoming().paperName == paperBefore.name &&
+        incoming().beforeSealedPackCount == paperBefore.sealedPackCount &&
+        incoming().beforeLooseSheetCount == paperBefore.looseSheetCount &&
+        paperAfter.sealedPackCount == incoming().afterSealedPackCount &&
+        paperAfter.looseSheetCount == incoming().afterLooseSheetCount &&
+        paperAfter.lastTransactionId == transactionId &&
+        paperAfter.updatedAt == request.time &&
+        paperAfter.updatedByUid == request.auth.uid &&
+        (!('staffId' in incoming()) || (
+          exists(/databases/$(database)/documents/staff/$(incoming().staffId)) &&
+          get(/databases/$(database)/documents/staff/$(incoming().staffId)).data.active == true
+        )) && (
+          (
+            // 1) One-time physical opening baseline (Admin or Staff)
+            incoming().type == 'opening_balance' &&
+            (isAdmin() || isStaff()) &&
+            !('receiptMethod' in incoming()) &&
+            !('totalSheets' in incoming()) &&
+            !('relatedTransactionId' in incoming()) &&
+            !('linkedStockCountId' in incoming()) &&
+            paperBefore.openingBalanceRecorded == false &&
+            !('lastTransactionId' in paperBefore) &&
+            !('openingTransactionId' in paperBefore) &&
+            paperBefore.sealedPackCount == 0 &&
+            paperBefore.looseSheetCount == 0 &&
+            paperAfter.openingBalanceRecorded == true &&
+            paperAfter.openingTransactionId == transactionId &&
+            (
+              (incoming().unit == 'ห่อ' && incoming().quantity == incoming().afterSealedPackCount) ||
+              (incoming().unit == 'แผ่น' && incoming().quantity == incoming().afterLooseSheetCount)
+            )
+          ) || (
+            // 2) Receipt (Admin or Staff)
+            incoming().type == 'receipt' &&
+            (isAdmin() || isStaff()) &&
+            incoming().quantity > 0 &&
+            !('relatedTransactionId' in incoming()) &&
+            !('linkedStockCountId' in incoming()) &&
+            paperAfter.openingBalanceRecorded == paperBefore.openingBalanceRecorded && (
+              (
+                incoming().unit == 'ห่อ' &&
+                incoming().afterSealedPackCount == incoming().beforeSealedPackCount + incoming().quantity &&
+                incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount &&
+                'receiptMethod' in incoming() &&
+                'totalSheets' in incoming() && (
+                  incoming().receiptMethod == 'total' || (
+                    incoming().receiptMethod == 'per-pack' &&
+                    incoming().quantity <= 50 &&
+                    existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/packCounts/1) &&
+                    (incoming().quantity < 2 || existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/packCounts/2)) &&
+                    (incoming().quantity < 3 || existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/packCounts/3)) &&
+                    existsAfter(/databases/$(database)/documents/transactions/$(transactionId)/packCounts/$(string(incoming().quantity)))
+                  )
+                )
+              ) || (
+                incoming().unit == 'แผ่น' &&
+                !('receiptMethod' in incoming()) &&
+                (!('totalSheets' in incoming()) || incoming().totalSheets == incoming().quantity) &&
+                incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount + incoming().quantity &&
+                incoming().afterSealedPackCount == incoming().beforeSealedPackCount
+              )
+            )
+          ) || (
+            // 3) Issue (Admin or Staff; strict non-negative and unit-isolated)
+            incoming().type == 'issue' &&
+            (isAdmin() || isStaff()) &&
+            incoming().quantity > 0 &&
+            !('receiptMethod' in incoming()) &&
+            !('totalSheets' in incoming()) &&
+            !('relatedTransactionId' in incoming()) &&
+            !('linkedStockCountId' in incoming()) &&
+            paperAfter.openingBalanceRecorded == paperBefore.openingBalanceRecorded && (
+              (
+                incoming().unit == 'ห่อ' &&
+                incoming().beforeSealedPackCount >= incoming().quantity &&
+                incoming().afterSealedPackCount == incoming().beforeSealedPackCount - incoming().quantity &&
+                incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount
+              ) || (
+                incoming().unit == 'แผ่น' &&
+                incoming().beforeLooseSheetCount >= incoming().quantity &&
+                incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount - incoming().quantity &&
+                incoming().afterSealedPackCount == incoming().beforeSealedPackCount
+              )
+            )
+          ) || (
+            // 4) Opening a sealed pack into actual counted loose sheets (Admin or Staff)
+            incoming().type == 'opening' &&
+            (isAdmin() || isStaff()) &&
+            incoming().unit == 'แผ่น' &&
+            incoming().quantity > 0 &&
+            !('receiptMethod' in incoming()) &&
+            !('totalSheets' in incoming()) &&
+            !('relatedTransactionId' in incoming()) &&
+            !('linkedStockCountId' in incoming()) &&
+            paperAfter.openingBalanceRecorded == paperBefore.openingBalanceRecorded &&
+            incoming().beforeSealedPackCount >= 1 &&
+            incoming().afterSealedPackCount == incoming().beforeSealedPackCount - 1 &&
+            incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount + incoming().quantity
+          ) || (
+            // 5) Adjustment / Reversal (Admin ONLY; mandatory non-blank reason & validated linkages)
+            incoming().type == 'adjustment' &&
+            isAdmin() &&
+            incoming().quantity > 0 &&
+            !('receiptMethod' in incoming()) &&
+            !('totalSheets' in incoming()) &&
+            paperAfter.openingBalanceRecorded == paperBefore.openingBalanceRecorded &&
+            (!('relatedTransactionId' in incoming()) || (
+              exists(/databases/$(database)/documents/transactions/$(incoming().relatedTransactionId)) &&
+              get(/databases/$(database)/documents/transactions/$(incoming().relatedTransactionId)).data.paperItemId == incoming().paperItemId
+            )) &&
+            (!('linkedStockCountId' in incoming()) || (
+              exists(/databases/$(database)/documents/stockCounts/$(incoming().linkedStockCountId)) &&
+              get(/databases/$(database)/documents/stockCounts/$(incoming().linkedStockCountId)).data.paperItemId == incoming().paperItemId
+            )) && (
+              (
+                incoming().unit == 'ห่อ' &&
+                incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount && (
+                  incoming().afterSealedPackCount == incoming().beforeSealedPackCount + incoming().quantity ||
+                  (incoming().beforeSealedPackCount >= incoming().quantity &&
+                   incoming().afterSealedPackCount == incoming().beforeSealedPackCount - incoming().quantity)
+                )
+              ) || (
+                incoming().unit == 'แผ่น' &&
+                incoming().afterSealedPackCount == incoming().beforeSealedPackCount && (
+                  incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount + incoming().quantity ||
+                  (incoming().beforeLooseSheetCount >= incoming().quantity &&
+                   incoming().afterLooseSheetCount == incoming().beforeLooseSheetCount - incoming().quantity)
+                )
+              )
+            )
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // /users/{userId}: PII (email) strictly restricted to self or Admin; Admin assigns roles
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        (isVerifiedUser() && request.auth.uid == userId) || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedByUid == request.auth.uid &&
+        (existing().email != 'utaiwan.c@bu.ac.th' || (incoming().role == 'admin' && incoming().active == true)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'active', 'updatedAt', 'updatedByUid'
+        ]);
+      allow delete: if false;
+    }
+
+    // /accessRequests/{userId}: Verified signed-in users may request access; Admin approves/rejects once
+    match /accessRequests/{userId} {
+      allow get: if isValidId(userId) && (
+        (isVerifiedUser() && request.auth.uid == userId) || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidAccessRequest(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        !('reviewedByUid' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAccessRequest(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().requestedRole == existing().requestedRole &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().reviewedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // /paperItems/{paperItemId}:
+    // - Read: Admin, Staff, Dept Head, Procurement
+    // - Create: Admin only, MUST start at 0 packs / 0 sheets and openingBalanceRecorded == false
+    // - Update:
+    //   1) Admin master-data only (NO direct changes to stock balances or ledger pointers)
+    //   2) Admin or Staff atomic stock balance update ONLY when paired with a same-batch Transaction
+    match /paperItems/{paperItemId} {
+      allow get: if canReadInventory() && isValidId(paperItemId);
+      allow list: if canReadInventory();
+      allow create: if isAdmin() &&
+        isValidId(paperItemId) &&
+        isValidPaperItem(incoming()) &&
+        incoming().sealedPackCount == 0 &&
+        incoming().looseSheetCount == 0 &&
+        incoming().openingBalanceRecorded == false &&
+        !('openingTransactionId' in incoming()) &&
+        !('lastTransactionId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isValidId(paperItemId) &&
+        isValidPaperItem(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedByUid == request.auth.uid && (
+          (
+            isAdmin() &&
+            incoming().openingBalanceRecorded == existing().openingBalanceRecorded &&
+            incoming().sealedPackCount == existing().sealedPackCount &&
+            incoming().looseSheetCount == existing().looseSheetCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'paperType', 'size', 'grammage', 'basePackLabel',
+              'minStockValue', 'minStockUnit', 'active', 'updatedAt', 'updatedByUid'
+            ])
+          ) || (
+            (isAdmin() || isStaff()) &&
+            existing().active == true &&
+            incoming().active == true &&
+            isPairedTransactionValidForPaper(paperItemId)
+          )
+        );
+      allow delete: if false;
+    }
+
+    // /staff/{staffId}: Read by authenticated team; managed by Admin only
+    match /staff/{staffId} {
+      allow get: if canReadInventory() && isValidId(staffId);
+      allow list: if canReadInventory();
+      allow create: if isAdmin() &&
+        isValidId(staffId) &&
+        isValidStaffMember(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidId(staffId) &&
+        isValidStaffMember(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'roleTitle', 'active', 'updatedAt', 'updatedByUid'
+        ]);
+      allow delete: if false;
+    }
+
+    // /transactions/{transactionId}: Immutable append-only audit ledger
+    // - Admin & Staff: opening_balance (once), receipt, issue, opening
+    // - Admin only: adjustment
+    // - Strictly paired atomically with /paperItems/{paperItemId}
+    match /transactions/{transactionId} {
+      allow get: if canReadInventory() && isValidId(transactionId);
+      allow list: if canReadInventory();
+      allow create: if (isAdmin() || isStaff()) &&
+        isValidId(transactionId) &&
+        isValidTransaction(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().createdByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)) &&
+        existsAfter(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)) &&
+        isValidTransactionSemantics(transactionId);
+      allow update: if false;
+      allow delete: if false;
+
+      // /transactions/{transactionId}/packCounts/{packId}:
+      // Immutable per-pack sheet counts validated individually per pack document
+      match /packCounts/{packId} {
+        allow get: if canReadInventory() && isValidId(transactionId) && isValidId(packId);
+        allow list: if canReadInventory() && isValidId(transactionId);
+        allow create: if (isAdmin() || isStaff()) &&
+          isValidId(transactionId) &&
+          isValidId(packId) &&
+          isValidPackCountItem(incoming()) &&
+          packId == string(incoming().packNumber) &&
+          incoming().transactionId == transactionId &&
+          incoming().createdAt == request.time &&
+          incoming().createdByUid == request.auth.uid &&
+          existsAfter(/databases/$(database)/documents/transactions/$(transactionId)) &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.type == 'receipt' &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.unit == 'ห่อ' &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.receiptMethod == 'per-pack' &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.paperItemId == incoming().paperItemId &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.createdByUid == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.createdAt == request.time &&
+          incoming().packNumber <= getAfter(/databases/$(database)/documents/transactions/$(transactionId)).data.quantity;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // /stockCounts/{stockCountId}: Physical count snapshots & reconciliations
+    // - Read: Admin, Staff, Dept Head, Procurement
+    // - Create / Update: Admin only; never alters stock directly; locked permanently once status == 'closed'
+    match /stockCounts/{stockCountId} {
+      allow get: if canReadInventory() && isValidId(stockCountId);
+      allow list: if canReadInventory();
+      allow create: if isAdmin() &&
+        isValidId(stockCountId) &&
+        isValidStockCountSession(incoming()) &&
+        exists(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)) &&
+        incoming().paperCode == get(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)).data.code &&
+        incoming().systemSealedPackCount == get(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)).data.sealedPackCount &&
+        incoming().systemLooseSheetCount == get(/databases/$(database)/documents/paperItems/$(incoming().paperItemId)).data.looseSheetCount &&
+        incoming().status in ['draft', 'reviewed'] &&
+        !('linkedAdjustmentId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidId(stockCountId) &&
+        isValidStockCountSession(incoming()) &&
+        existing().status != 'closed' &&
+        incoming().sessionCode == existing().sessionCode &&
+        incoming().paperItemId == existing().paperItemId &&
+        incoming().paperCode == existing().paperCode &&
+        incoming().systemSealedPackCount == existing().systemSealedPackCount &&
+        incoming().systemLooseSheetCount == existing().systemLooseSheetCount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedByUid == request.auth.uid &&
+        (!('linkedAdjustmentId' in incoming()) || (
+          existsAfter(/databases/$(database)/documents/transactions/$(incoming().linkedAdjustmentId)) &&
+          getAfter(/databases/$(database)/documents/transactions/$(incoming().linkedAdjustmentId)).data.type == 'adjustment' &&
+          getAfter(/databases/$(database)/documents/transactions/$(incoming().linkedAdjustmentId)).data.paperItemId == existing().paperItemId
+        )) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'countedAt', 'countedBy', 'reviewedBy',
+          'physicalSealedPackCount', 'physicalLooseSheetCount',
+          'varianceSealedPacks', 'varianceLooseSheets',
+          'notes', 'status', 'linkedAdjustmentId',
+          'updatedAt', 'updatedByUid'
+        ]);
+      allow delete: if false;
+    }
+  }
+}
